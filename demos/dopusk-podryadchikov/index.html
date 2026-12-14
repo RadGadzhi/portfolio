@@ -1,0 +1,410 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Демо: допуск подрядчиков с ИИ-агентом · Гаджи Раджабов</title>
+<link rel="stylesheet" href="../../assets/style.css">
+<style>
+  .status {
+    position: sticky; top: 0; z-index: 20; background: rgba(255,255,255,.96); backdrop-filter: blur(6px);
+    border-bottom: 1px solid var(--line); box-shadow: 0 2px 10px rgba(20,22,31,.05);
+  }
+  .steps { display: flex; gap: 6px; padding: 10px 0 4px; overflow-x: auto; }
+  .step {
+    flex: 1 0 auto; display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 10px;
+    font-size: 14px; font-weight: 600; color: var(--ink-3); background: #f0f1f6; white-space: nowrap;
+  }
+  .step .n { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: #dfe2ec; color: var(--ink-2); font-size: 12px; }
+  .step.done { color: var(--green); background: #e8f6ee; }
+  .step.done .n { background: var(--green); color: #fff; }
+  .step.now { color: #fff; background: var(--violet); }
+  .step.now .n { background: #fff; color: var(--violet); }
+  .hint { font-size: 14px; color: var(--ink-2); padding: 0 0 10px; }
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 20px; align-items: start; margin: 20px 0; }
+  .side { position: sticky; top: 110px; display: flex; flex-direction: column; gap: 16px; }
+  .panel { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 18px; }
+  .panel h3 { margin: 0 0 10px; font-size: 17px; }
+  .muted { color: var(--ink-3); font-size: 14px; }
+  select, .field { font: inherit; padding: 10px 12px; border-radius: 10px; border: 1px solid #cfd3e0; background: #fff; width: 100%; }
+  .kv { display: grid; grid-template-columns: 150px 1fr; gap: 6px 12px; font-size: 15px; margin: 12px 0; }
+  .kv dt { color: var(--ink-3); }
+  .kv dd { margin: 0; }
+  .worker { border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin: 12px 0; background: #fcfcfe; }
+  .worker.block { border-color: #f5b8b1; background: #fff6f5; }
+  .worker.warn { border-color: #f6d690; background: #fffbef; }
+  .worker.ok { border-color: #b7e4c7; background: #f4fbf6; }
+  .worker h4 { margin: 0 0 8px; font-size: 16px; display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .docs { display: flex; flex-wrap: wrap; gap: 6px; }
+  .doc { font-size: 13px; padding: 5px 9px; border-radius: 8px; border: 1px solid var(--line); background: #fff; }
+  .doc.ok { border-color: #9ad5b0; color: #156b3a; background: #eefaf2; }
+  .doc.warn { border-color: #f1c25b; color: #7a5200; background: #fff6dd; }
+  .doc.block { border-color: #f09a91; color: #9b2316; background: #ffefed; }
+  .doc.check { border-color: #a9b8ff; color: #2a3aa8; background: #eef1ff; }
+  .finding { font-size: 14px; margin: 6px 0 0; padding-left: 14px; position: relative; }
+  .finding::before { content: ""; position: absolute; left: 0; top: 8px; width: 7px; height: 7px; border-radius: 50%; background: var(--c, var(--ink-3)); }
+  .finding .src { color: var(--ink-3); }
+  .badge { font-size: 12px; font-weight: 700; padding: 3px 8px; border-radius: 6px; }
+  .badge.block { background: var(--coral); color: #fff; }
+  .badge.warn { background: var(--amber); color: #3b2800; }
+  .badge.ok { background: var(--green); color: #fff; }
+  .badge.check { background: var(--blue); color: #fff; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 14px; }
+  .seg { display: inline-flex; border: 1px solid #cfd3e0; border-radius: 10px; overflow: hidden; flex-wrap: wrap; }
+  .seg button { font: inherit; font-size: 14px; border: 0; background: #fff; padding: 8px 12px; cursor: pointer; border-right: 1px solid #e3e6ef; }
+  .seg button:last-child { border-right: 0; }
+  .seg button[aria-pressed="true"].ok { background: var(--green); color: #fff; }
+  .seg button[aria-pressed="true"].lim { background: var(--amber); color: #3b2800; }
+  .seg button[aria-pressed="true"].no { background: var(--coral); color: #fff; }
+  .seg button:disabled { color: #b6bac8; cursor: not-allowed; background: #f6f7fa; }
+  .progress { list-style: none; padding: 0; margin: 10px 0; }
+  .progress li { padding: 6px 0 6px 26px; position: relative; color: var(--ink-3); }
+  .progress li::before { content: "○"; position: absolute; left: 4px; }
+  .progress li.done { color: var(--ink); }
+  .progress li.done::before { content: "✓"; color: var(--green); font-weight: 700; }
+  .progress li.now { color: var(--violet); font-weight: 600; }
+  .progress li.now::before { content: "◌"; animation: spin 1s linear infinite; display: inline-block; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; margin: 12px 0; }
+  .summary div { border-radius: 12px; padding: 10px 12px; background: #f4f5fa; }
+  .summary b { display: block; font-size: 24px; }
+  .log { font-size: 14px; list-style: none; padding: 0; margin: 0; max-height: 280px; overflow: auto; }
+  .log li { padding: 6px 0; border-bottom: 1px dashed var(--line); }
+  .log time { color: var(--ink-3); font-variant-numeric: tabular-nums; margin-right: 6px; }
+  svg .node rect { fill: #f0f1f6; stroke: #cfd3e0; }
+  svg .node text { font: 600 11px -apple-system, Segoe UI, Roboto, sans-serif; fill: #4a4f63; }
+  svg .node.active rect { fill: var(--violet); stroke: var(--violet); }
+  svg .node.active text { fill: #fff; }
+  svg .node.done rect { fill: #e8f6ee; stroke: #9ad5b0; }
+  svg .node.done text { fill: #156b3a; }
+  svg .gw polygon { fill: #fff6dd; stroke: #f1c25b; }
+  svg .edge { stroke: #9aa0b4; stroke-width: 1.5; fill: none; marker-end: url(#arr); }
+  svg .lbl { font: 10px -apple-system, Segoe UI, Roboto, sans-serif; fill: #7a8096; }
+  pre.export { white-space: pre-wrap; font-size: 13px; background: #f4f5fa; padding: 12px; border-radius: 10px; max-height: 260px; overflow: auto; }
+  @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } .side { position: static; } .kv { grid-template-columns: 1fr; } .kv dt { margin-top: 6px; } }
+</style>
+</head>
+<body>
+<header class="hero" style="padding-bottom:32px">
+  <div class="wrap">
+    <div class="crumbs"><a href="../../index.html">← Портфолио</a></div>
+    <h1>Допуск подрядчиков: процесс, ИИ-агент и инженер</h1>
+    <p class="lead">Инженер по охране труда заказчика тратит часы на сверку пакетов документов подрядчиков: удостоверения, обучение, медосмотры, сроки. Ошибка здесь означает человека без допуска на опасном объекте. Демо показывает, как это может работать: агент читает документы, правила проверяют их, решение принимает инженер, процесс ведёт оркестратор.</p>
+    <div class="meta"><span class="pill">Данные вымышленные</span><span class="pill">Извлечение рассчитано заранее</span><span class="pill">Решение за человеком</span></div>
+  </div>
+</header>
+
+<div class="status" aria-live="polite">
+  <div class="wrap">
+    <div class="steps" id="steps"></div>
+    <div class="hint" id="hint"></div>
+  </div>
+</div>
+
+<main class="wrap">
+  <div class="layout">
+    <div id="stage"></div>
+    <aside class="side">
+      <div class="panel">
+        <h3>Процесс</h3>
+        <div id="bpmn"></div>
+        <p class="muted" style="margin:8px 0 0">В рабочей версии этот процесс ведёт движок Camunda 8: таймеры, повторные запросы и эскалации задаются схемой, а не моделью.</p>
+      </div>
+      <div class="panel">
+        <h3>Журнал</h3>
+        <ul class="log" id="log"><li class="muted">Событий пока нет</li></ul>
+      </div>
+    </aside>
+  </div>
+
+  <div class="article" style="--accent:var(--violet)">
+    <h2>Что здесь делает ИИ, а что нет</h2>
+    <ul>
+      <li><b>Агент</b> читает сканы и извлекает поля: вид документа, номер, срок действия. У каждого поля есть уверенность. Ниже 80% поле уходит инженеру на сверку со сканом.</li>
+      <li><b>Правила</b> сверяют пакет с требованиями к виду работ и датами работ. Это детерминированный код: одно и то же на входе даёт одно и то же на выходе, и его можно показать надзору.</li>
+      <li><b>Инженер</b> принимает решение по каждому работнику. Система не даёт допустить человека с блокирующим замечанием и предлагает ограничить допуск датой, если документ истекает во время работ.</li>
+      <li><b>Оркестратор</b> ведёт процесс: напоминает подрядчику о недостающих документах, предупреждает об истечении сроков, закрывает допуск по окончании работ.</li>
+    </ul>
+    <h2>Ограничения демо</h2>
+    <ul>
+      <li>Компании, люди и документы вымышлены. Сканов нет, результат извлечения подготовлен заранее.</li>
+      <li>Требования упрощены до основных документов по четырём видам работ. Названия нормативных документов даны для ориентира, без номеров пунктов.</li>
+      <li>Ничего не сохраняется: после перезагрузки страница начинается заново.</li>
+    </ul>
+  </div>
+</main>
+<footer class="wrap">Демо подготовлено на вымышленных данных, без данных работодателя и заказчиков.</footer>
+
+<script>
+(function () {
+  "use strict";
+  var DOCS = {
+    ot: { name: "Проверка знаний по охране труда", src: "Порядок обучения по охране труда и проверки знаний" },
+    vys: { name: "Допуск к работам на высоте", src: "Правила по охране труда при работе на высоте" },
+    poz: { name: "Обучение мерам пожарной безопасности", src: "Правила противопожарного режима" },
+    sv: { name: "Удостоверение сварщика", src: "Правила противопожарного режима (огневые работы)" },
+    ozp: { name: "Обучение работам в замкнутых пространствах", src: "Правила по охране труда при работе в ограниченных и замкнутых пространствах" },
+    elb: { name: "Группа по электробезопасности не ниже III", src: "Правила по охране труда при эксплуатации электроустановок" },
+    med: { name: "Заключение медосмотра", src: "Порядок обязательных медицинских осмотров" }
+  };
+  var WORK = {
+    vys: { name: "Работы на высоте", req: ["ot", "vys", "med"] },
+    ogn: { name: "Огневые работы", req: ["ot", "poz", "sv", "med"] },
+    ozp: { name: "Работы в замкнутых пространствах", req: ["ot", "ozp", "med"] },
+    el: { name: "Электромонтажные работы", req: ["ot", "elb", "med"] }
+  };
+  var SCEN = [
+    { id: "a", label: "ООО «СеверМонтаж»: монтаж ограждений на высоте", company: "ООО «СеверМонтаж» (вымышленная)", work: "vys",
+      place: "Эстакада трубопроводов, участок 3", from: "2026-12-21", to: "2026-12-30", lead: "Петров А. В.",
+      workers: [
+        { name: "Иванов Сергей", docs: { ot: ["2027-06-10", 97], vys: ["2027-09-01", 95], med: ["2027-03-14", 93] } },
+        { name: "Смирнов Олег", docs: { ot: ["2027-04-22", 96], vys: ["2027-04-30", 94], med: ["2027-08-02", 92] } },
+        { name: "Кузнецов Артём", docs: { ot: ["2027-11-05", 98], vys: ["2028-01-15", 91], med: ["2027-05-19", 95] } }
+      ] },
+    { id: "b", label: "ООО «ТехноСвар»: сварка на действующей площадке", company: "ООО «ТехноСвар» (вымышленная)", work: "ogn",
+      place: "Насосная станция, блок Б", from: "2026-12-18", to: "2027-01-15", lead: "Орлова Е. Н.",
+      workers: [
+        { name: "Волков Денис", docs: { ot: ["2027-02-01", 95], poz: ["2027-10-10", 93], sv: ["2026-11-30", 96], med: ["2027-06-01", 94] } },
+        { name: "Зайцев Илья", docs: { ot: ["2027-07-07", 97], poz: ["2027-07-07", 95], sv: ["2027-12-01", 92], med: ["2026-12-25", 95] } },
+        { name: "Соколов Марат", docs: { ot: ["2027-05-15", 96], poz: ["2027-03-03", 94], sv: ["2027-09-20", 64], med: ["2027-04-11", 93] } }
+      ] },
+    { id: "c", label: "ООО «ПромСервис»: очистка резервуара", company: "ООО «ПромСервис» (вымышленная)", work: "ozp",
+      place: "Резервуар РВС-2, товарный парк", from: "2026-12-22", to: "2026-12-26", lead: "Ахмедов Р. Т.",
+      workers: [
+        { name: "Морозов Пётр", docs: { ot: ["2027-01-20", 95], med: ["2027-02-14", 96] } },
+        { name: "Лебедев Антон", docs: { ot: ["2027-08-08", 97], ozp: ["2027-08-08", 93], med: ["2027-10-01", 95] } }
+      ] }
+  ];
+  var STEPS = ["Заявка", "Проверка агентом", "Решение инженера", "Допуск"];
+
+  var st = { step: 0, scen: SCEN[0], findings: null, decisions: {}, verified: {}, requested: false, log: [], clock: 9 * 60 + 12 };
+
+  function $(id) { return document.getElementById(id); }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  function fmt(d) { var p = d.split("-"); return p[2] + "." + p[1] + "." + p[0]; }
+  function tick(min) { st.clock += min; var h = Math.floor(st.clock / 60) % 24, m = st.clock % 60; return (h < 10 ? "0" : "") + h + ":" + (m < 10 ? "0" : "") + m; }
+  function log(text) { st.log.unshift({ t: tick(1 + Math.floor(Math.random() * 3)), text: text }); renderLog(); }
+  function renderLog() {
+    $("log").innerHTML = st.log.length ? st.log.map(function (e) { return "<li><time>" + e.t + "</time>" + esc(e.text) + "</li>"; }).join("") : '<li class="muted">Событий пока нет</li>';
+  }
+
+  function analyse(sc) {
+    var req = WORK[sc.work].req, res = [];
+    sc.workers.forEach(function (w, wi) {
+      var items = [], limit = null;
+      req.forEach(function (k) {
+        var d = w.docs[k];
+        if (!d) { items.push({ k: k, level: "block", text: "Нет документа: " + DOCS[k].name }); return; }
+        var until = d[0], conf = d[1];
+        if (conf < 80) { items.push({ k: k, level: "check", until: until, conf: conf, text: DOCS[k].name + ": срок прочитан с уверенностью " + conf + "%, нужна сверка со сканом" }); }
+        if (until < sc.from) { items.push({ k: k, level: "block", until: until, text: DOCS[k].name + ": истёк " + fmt(until) + ", до начала работ" }); }
+        else if (until < sc.to) { items.push({ k: k, level: "warn", until: until, text: DOCS[k].name + ": истекает " + fmt(until) + ", во время работ" }); if (!limit || until < limit) limit = until; }
+        else if (conf >= 80) { items.push({ k: k, level: "ok", until: until, text: DOCS[k].name + ": действует до " + fmt(until) }); }
+      });
+      var lv = items.some(function (i) { return i.level === "block"; }) ? "block" : items.some(function (i) { return i.level === "check"; }) ? "check" : items.some(function (i) { return i.level === "warn"; }) ? "warn" : "ok";
+      res.push({ wi: wi, items: items, level: lv, limit: limit });
+    });
+    return res;
+  }
+
+  function blockingFor(f) { return f.items.some(function (i) { return i.level === "block"; }); }
+  function needsCheck(f) { return f.items.some(function (i) { return i.level === "check"; }) && !st.verified[f.wi]; }
+  function proposal(f) { if (blockingFor(f)) return "no"; if (needsCheck(f)) return null; return f.limit ? "lim" : "ok"; }
+
+  function renderSteps() {
+    $("steps").innerHTML = STEPS.map(function (s, i) {
+      var cls = i < st.step ? "done" : i === st.step ? "now" : "";
+      return '<div class="step ' + cls + '"><span class="n">' + (i < st.step ? "✓" : i + 1) + "</span>" + s + "</div>";
+    }).join("");
+    var h = ["Выберите заявку подрядчика и отправьте её на проверку.",
+      "Агент читает документы и сверяет их с требованиями.",
+      "", "Допуск сформирован. Процесс дальше следит за сроками сам."][st.step];
+    if (st.step === 2) {
+      var left = st.findings.filter(function (f) { return !st.decisions[f.wi]; }).length;
+      h = left ? "Решение по работникам: осталось " + left + " из " + st.findings.length + "." : "Решения приняты по всем работникам. Можно формировать допуск.";
+    }
+    $("hint").textContent = h;
+    renderBpmn();
+  }
+
+  function renderBpmn() {
+    var active = ["n1", "n2", "n4", "n5"][st.step];
+    var order = ["n1", "n2", "n3", "n4", "n5"];
+    var idx = order.indexOf(active);
+    function cls(id) { var i = order.indexOf(id); return i < idx ? "done" : id === active ? "active" : ""; }
+    if (st.step === 1 && st.findings) idx = 3;
+    var s = '<svg viewBox="0 0 280 330" width="100%" role="img" aria-label="Схема процесса допуска">' +
+      '<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#9aa0b4"/></marker></defs>' +
+      node("n1", 70, 6, "Заявка подрядчика") + edge(140, 36, 140, 52) +
+      node("n2", 70, 52, "Агент: извлечение данных") + edge(140, 82, 140, 98) +
+      node("n3", 70, 98, "Правила: сверка пакета") + edge(140, 128, 140, 146) +
+      '<g class="gw"><polygon points="140,146 172,170 140,194 108,170"/></g><text class="lbl" x="178" y="166">есть</text><text class="lbl" x="178" y="178">пробелы?</text>' +
+      edge(108, 170, 40, 170) + edge(40, 170, 40, 236) +
+      '<g class="node' + (st.requested ? " done" : "") + '"><rect x="0" y="236" width="82" height="44" rx="8"/><text x="41" y="254" text-anchor="middle">Запрос</text><text x="41" y="268" text-anchor="middle">документов</text></g>' +
+      '<text class="lbl" x="4" y="296">таймер 24 ч,</text><text class="lbl" x="4" y="308">повтор</text>' +
+      '<path class="edge" d="M41 236 L41 220 L18 220 L18 21 L68 21"/>' +
+      edge(140, 194, 140, 214) +
+      node("n4", 96, 214, "Решение инженера", 140) + edge(166, 244, 166, 262) +
+      node("n5", 96, 262, "Допуск и журнал", 140) +
+      '<text class="lbl" x="150" y="320">таймер: срок документа</text></svg>';
+    $("bpmn").innerHTML = s;
+    function node(id, x, y, t, w) { w = w || 140; return '<g class="node ' + cls(id) + '"><rect x="' + x + '" y="' + y + '" width="' + w + '" height="30" rx="8"/><text x="' + (x + w / 2) + '" y="' + (y + 19) + '" text-anchor="middle">' + t + "</text></g>"; }
+    function edge(x1, y1, x2, y2) { return '<path class="edge" d="M' + x1 + " " + y1 + " L" + x2 + " " + y2 + '"/>'; }
+  }
+
+  function render() {
+    renderSteps();
+    var sc = st.scen, w = WORK[sc.work], html = "";
+    if (st.step === 0) {
+      html = '<div class="panel"><h3>Заявка подрядчика</h3>' +
+        '<label class="muted" for="sel">Пример заявки</label><select id="sel">' +
+        SCEN.map(function (s) { return '<option value="' + s.id + '"' + (s === sc ? " selected" : "") + ">" + esc(s.label) + "</option>"; }).join("") + "</select>" +
+        '<dl class="kv"><dt>Подрядчик</dt><dd>' + esc(sc.company) + "</dd><dt>Вид работ</dt><dd>" + esc(w.name) + "</dd><dt>Место</dt><dd>" + esc(sc.place) +
+        "</dd><dt>Сроки работ</dt><dd>" + fmt(sc.from) + " – " + fmt(sc.to) + "</dd><dt>Руководитель работ</dt><dd>" + esc(sc.lead) +
+        "</dd><dt>Требуется на человека</dt><dd>" + w.req.map(function (k) { return DOCS[k].name; }).join("; ") + "</dd></dl>" +
+        sc.workers.map(function (wk) { return '<div class="worker"><h4>' + esc(wk.name) + '<span class="muted">' + Object.keys(wk.docs).length + " скан(а) в пакете</span></h4></div>"; }).join("") +
+        '<div class="row"><button class="btn" id="go">Отправить на проверку</button></div></div>';
+      $("stage").innerHTML = html;
+      $("sel").onchange = function () { st.scen = SCEN.filter(function (s) { return s.id === this.value; }, this)[0]; render(); };
+      $("go").onclick = startCheck;
+      return;
+    }
+    if (st.step === 1) {
+      html = '<div class="panel"><h3>Проверка пакета</h3><ul class="progress" id="prog"></ul><div id="res"></div></div>';
+      $("stage").innerHTML = html;
+      return;
+    }
+    if (st.step === 2) {
+      var f = st.findings;
+      var nb = f.filter(blockingFor).length, nc = f.filter(needsCheck).length, nw = f.filter(function (x) { return x.limit && !blockingFor(x); }).length;
+      html = '<div class="panel"><h3>Решение инженера</h3><p class="muted">Система заранее выбрала своё предложение по каждому работнику, инженер может его поменять. «Допустить» недоступно, пока есть блокирующее замечание или несверенное поле.</p>' +
+        '<div class="summary"><div><b style="color:var(--coral)">' + nb + '</b>с блокирующими замечаниями</div><div><b style="color:var(--blue)">' + nc + '</b>ждут сверки со сканом</div><div><b style="color:#b07800">' + nw + '</b>с документом, истекающим во время работ</div></div>' +
+        f.map(function (x) { return workerCard(x); }).join("") +
+        '<div class="row"><button class="btn ghost" id="req"' + (st.requested ? " disabled" : "") + ">" + (st.requested ? "Запрос отправлен подрядчику" : "Запросить недостающие документы") + '</button><button class="btn" id="issue">Сформировать допуск</button></div></div>';
+      $("stage").innerHTML = html;
+      bindDecisions();
+      return;
+    }
+    if (st.step === 3) { renderPermit(); }
+  }
+
+  function workerCard(f) {
+    var wk = st.scen.workers[f.wi], dec = st.decisions[f.wi], prop = proposal(f);
+    var lvl = { block: ["block", "Блокирует"], check: ["check", "Нужна сверка"], warn: ["warn", "Истекает во время работ"], ok: ["ok", "Пакет полный"] }[blockingFor(f) ? "block" : needsCheck(f) ? "check" : f.limit ? "warn" : "ok"];
+    var findings = f.items.filter(function (i) { return i.level !== "ok"; });
+    var canOk = !blockingFor(f) && !needsCheck(f) && !f.limit, canLim = !blockingFor(f) && !needsCheck(f) && !!f.limit;
+    return '<div class="worker ' + lvl[0] + '"><h4>' + esc(wk.name) + ' <span class="badge ' + lvl[0] + '">' + lvl[1] + "</span></h4>" +
+      '<div class="docs">' + WORK[st.scen.work].req.map(function (k) {
+        var it = f.items.filter(function (i) { return i.k === k; });
+        var lv = it.some(function (i) { return i.level === "block"; }) ? "block" : (it.some(function (i) { return i.level === "check"; }) && !st.verified[f.wi]) ? "check" : it.some(function (i) { return i.level === "warn"; }) ? "warn" : "ok";
+        var d = wk.docs[k];
+        return '<span class="doc ' + lv + '" title="' + esc(DOCS[k].src) + '">' + esc(DOCS[k].name) + (d ? " · до " + fmt(d[0]) + " · " + d[1] + "%" : " · нет") + "</span>";
+      }).join("") + "</div>" +
+      findings.map(function (i) {
+        if (i.level === "check" && st.verified[f.wi]) return '<p class="finding" style="--c:var(--green)">Срок сверен инженером со сканом.</p>';
+        var c = { block: "var(--coral)", warn: "var(--amber)", check: "var(--blue)" }[i.level];
+        return '<p class="finding" style="--c:' + c + '">' + esc(i.text) + ' <span class="src">Основание: ' + esc(DOCS[i.k].src) + "</span></p>";
+      }).join("") +
+      (needsCheck(f) ? '<div class="row"><button class="btn ghost" data-verify="' + f.wi + '">Сверил со сканом, срок верный</button></div>' : "") +
+      '<div class="row"><span class="muted">Предложение системы: ' + ({ ok: "допустить", lim: "допустить до " + (f.limit ? fmt(f.limit) : ""), no: "не допускать" }[prop] || "сначала сверка") + '</span></div>' +
+      '<div class="row"><div class="seg" role="group" aria-label="Решение по ' + esc(wk.name) + '">' +
+      '<button class="ok" data-w="' + f.wi + '" data-d="ok" aria-pressed="' + (dec === "ok") + '"' + (canOk ? "" : " disabled") + ">Допустить</button>" +
+      '<button class="lim" data-w="' + f.wi + '" data-d="lim" aria-pressed="' + (dec === "lim") + '"' + (canLim ? "" : " disabled") + ">Допустить до " + (f.limit ? fmt(f.limit) : "даты") + "</button>" +
+      '<button class="no" data-w="' + f.wi + '" data-d="no" aria-pressed="' + (dec === "no") + '">Не допускать</button></div></div></div>';
+  }
+
+  function bindDecisions() {
+    Array.prototype.forEach.call(document.querySelectorAll("[data-d]"), function (b) {
+      b.onclick = function () {
+        var wi = +b.getAttribute("data-w"), d = b.getAttribute("data-d"), name = st.scen.workers[wi].name;
+        st.decisions[wi] = d;
+        log("Инженер: " + name + ", " + ({ ok: "допустить", lim: "допустить с ограничением по сроку", no: "не допускать" }[d]));
+        render();
+      };
+    });
+    Array.prototype.forEach.call(document.querySelectorAll("[data-verify]"), function (b) {
+      b.onclick = function () { var wi = +b.getAttribute("data-verify"); st.verified[wi] = true; log("Инженер сверил срок со сканом: " + st.scen.workers[wi].name);
+        var f = st.findings[wi], p = proposal(f); if (p && !st.decisions[wi]) st.decisions[wi] = p; render(); };
+    });
+    var req = $("req");
+    if (req) req.onclick = function () {
+      st.requested = true;
+      log("Подрядчику отправлен запрос недостающих документов");
+      log("Оркестратор: таймер напоминания через 24 ч запущен");
+      render();
+    };
+    $("issue").onclick = function () {
+      var left = st.findings.filter(function (f) { return !st.decisions[f.wi]; });
+      if (left.length) {
+        $("hint").textContent = "Сначала примите решение по каждому работнику: осталось " + left.length + ".";
+        var el = document.querySelector("[data-verify]"); if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+        return;
+      }
+      st.step = 3; log("Допуск сформирован"); render(); window.scrollTo({ top: 0, behavior: "smooth" });
+    };
+  }
+
+  function startCheck() {
+    st.step = 1; st.findings = null; st.decisions = {}; st.verified = {}; st.requested = false;
+    var sc = st.scen, n = sc.workers.reduce(function (a, w) { return a + Object.keys(w.docs).length; }, 0);
+    log("Заявка принята: " + sc.company.replace(" (вымышленная)", "") + ", " + WORK[sc.work].name.toLowerCase());
+    render();
+    var stages = ["Агент читает сканы: " + n + " документов", "Сверка с требованиями к виду работ: " + WORK[sc.work].name.toLowerCase(), "Проверка сроков действия на даты работ " + fmt(sc.from) + " – " + fmt(sc.to)];
+    var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches, delay = reduce ? 0 : 650, i = 0;
+    var my = st.runId = (st.runId || 0) + 1;
+    function paint() {
+      $("prog").innerHTML = stages.map(function (s, j) { return '<li class="' + (j < i ? "done" : j === i ? "now" : "") + '">' + esc(s) + "</li>"; }).join("");
+    }
+    paint();
+    (function next() {
+      if (my !== st.runId) return;
+      if (i >= stages.length) { finishCheck(); return; }
+      setTimeout(function () { if (my !== st.runId) return; i++; paint(); next(); }, delay);
+    })();
+  }
+
+  function finishCheck() {
+    st.findings = analyse(st.scen);
+    var nb = st.findings.filter(blockingFor).length;
+    log("Агент извлёк данные, правила проверили пакет: " + (nb ? nb + " работник(а) с блокирующими замечаниями" : "блокирующих замечаний нет"));
+    $("res").innerHTML = '<p>Проверка завершена. Решение по допуску принимает инженер.</p><div class="row"><button class="btn" id="toEng">Передать инженеру</button></div>';
+    renderBpmn();
+    $("toEng").onclick = function () {
+      st.findings.forEach(function (f) { var p = proposal(f); if (p) st.decisions[f.wi] = p; });
+      st.step = 2; log("Задача передана инженеру по охране труда"); render();
+    };
+  }
+
+  function renderPermit() {
+    var sc = st.scen, rows = st.findings.map(function (f) {
+      var d = st.decisions[f.wi], wk = sc.workers[f.wi];
+      return { name: wk.name, d: d, until: d === "lim" ? f.limit : d === "ok" ? sc.to : null };
+    });
+    var admitted = rows.filter(function (r) { return r.d !== "no"; });
+    var txt = "ДОПУСК ПОДРЯДНОЙ ОРГАНИЗАЦИИ (демо)\n" + sc.company + "\nВид работ: " + WORK[sc.work].name + "\nМесто: " + sc.place +
+      "\nСроки: " + fmt(sc.from) + " – " + fmt(sc.to) + "\nРуководитель работ: " + sc.lead + "\n\n" +
+      rows.map(function (r) { return "· " + r.name + ": " + (r.d === "no" ? "не допущен" : "допущен до " + fmt(r.until)); }).join("\n") +
+      "\n\nРешение принял инженер по охране труда. Проверка пакета: агент и правила.";
+    $("stage").innerHTML = '<div class="panel"><h3>Допуск сформирован</h3>' +
+      '<div class="summary"><div><b style="color:var(--green)">' + admitted.length + '</b>допущено</div><div><b style="color:var(--coral)">' + (rows.length - admitted.length) + '</b>не допущено</div><div><b style="color:#b07800">' + rows.filter(function (r) { return r.d === "lim"; }).length + "</b>с ограничением по сроку</div></div>" +
+      '<table class="t"><thead><tr><th>Работник</th><th>Решение</th><th>Допуск до</th></tr></thead><tbody>' +
+      rows.map(function (r) { return "<tr><td>" + esc(r.name) + "</td><td>" + (r.d === "no" ? "Не допущен" : r.d === "lim" ? "Допущен с ограничением" : "Допущен") + "</td><td>" + (r.until ? fmt(r.until) : "–") + "</td></tr>"; }).join("") +
+      "</tbody></table>" +
+      '<h3 style="margin-top:20px">Что процесс делает дальше сам</h3><ul>' +
+      (rows.some(function (r) { return r.d === "lim"; }) ? "<li>За 3 дня до окончания ограниченного допуска напоминает подрядчику и инженеру о продлении документа.</li>" : "") +
+      (st.requested ? "<li>Через 24 часа напоминает подрядчику о недостающих документах, после двух напоминаний передаёт вопрос руководителю работ.</li>" : "") +
+      "<li>По окончании работ " + fmt(sc.to) + " закрывает допуск и сохраняет журнал.</li></ul>" +
+      '<h3 style="margin-top:20px">Текст допуска</h3><pre class="export" id="exp">' + esc(txt) + "</pre>" +
+      '<div class="row"><button class="btn ghost" id="copy">Скопировать текст</button><button class="btn" id="again">Другая заявка</button></div></div>';
+    $("copy").onclick = function () {
+      var b = this;
+      if (navigator.clipboard) navigator.clipboard.writeText(txt).then(function () { b.textContent = "Скопировано"; }, function () { b.textContent = "Не удалось скопировать"; });
+    };
+    $("again").onclick = function () { st.step = 0; st.log = []; renderLog(); render(); window.scrollTo({ top: 0, behavior: "smooth" }); };
+  }
+
+  render();
+})();
+</script>
+</body>
+</html>

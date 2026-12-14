@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Калькулятор эффекта системы контроля бурения · Гаджи Раджабов</title>
+<link rel="stylesheet" href="../../assets/style.css">
+<style>
+  .layout { display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: 20px; align-items: start; margin: 24px 0; }
+  .panel { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 18px; }
+  .panel h3 { margin: 0 0 6px; font-size: 17px; }
+  .panel h4 { margin: 18px 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-3); }
+  .in { display: grid; grid-template-columns: 1fr 110px; gap: 8px; align-items: center; margin: 8px 0; font-size: 14px; }
+  .in label { color: var(--ink-2); }
+  .in input { font: inherit; padding: 8px 10px; border-radius: 8px; border: 1px solid #cfd3e0; width: 100%; text-align: right; }
+  .seg { display: inline-flex; border: 1px solid #cfd3e0; border-radius: 10px; overflow: hidden; margin: 6px 0 4px; }
+  .seg button { font: inherit; font-size: 14px; border: 0; background: #fff; padding: 8px 12px; cursor: pointer; border-right: 1px solid #e3e6ef; }
+  .seg button:last-child { border-right: 0; }
+  .seg button[aria-pressed="true"] { background: var(--violet); color: #fff; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+  .kpi { border-radius: 14px; padding: 14px 16px; background: #f4f5fa; }
+  .kpi b { display: block; font-size: 26px; line-height: 1.15; font-variant-numeric: tabular-nums; }
+  .kpi span { font-size: 13px; color: var(--ink-2); }
+  .muted { color: var(--ink-3); font-size: 14px; }
+  svg text { font-family: -apple-system, Segoe UI, Roboto, sans-serif; }
+  .sticky { position: sticky; top: 16px; }
+  @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } .sticky { position: static; } }
+</style>
+</head>
+<body>
+<header class="hero" style="padding-bottom:32px">
+  <div class="wrap">
+    <div class="crumbs"><a href="../../index.html">← Портфолио</a></div>
+    <h1>Калькулятор эффекта системы контроля бурения</h1>
+    <p class="lead">Заказчик покупает не систему, а сутки работы бурового станка. Калькулятор переводит улучшения в высвобожденные сутки, деньги, окупаемость и показывает, какое допущение сильнее всего меняет результат.</p>
+    <div class="meta"><span class="pill">Все значения условные</span><span class="pill">Подставьте свои</span></div>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="layout">
+    <div class="panel sticky" id="inputs">
+      <h3>Допущения</h3>
+      <div class="seg" role="group" aria-label="Сценарий">
+        <button data-sc="0.5">Консервативный</button><button data-sc="1" aria-pressed="true">Базовый</button><button data-sc="1.3">Оптимистичный</button>
+      </div>
+      <p class="muted" style="margin:4px 0 0">Сценарий масштабирует только улучшения, а не базу.</p>
+      <h4>База</h4>
+      <div id="base"></div>
+      <h4>Улучшения от системы</h4>
+      <div id="gain"></div>
+      <h4>Стоимость внедрения</h4>
+      <div id="cost"></div>
+      <button class="btn ghost" id="reset" style="margin-top:10px">Вернуть значения по умолчанию</button>
+    </div>
+
+    <div>
+      <div class="panel">
+        <h3>Результат на парк</h3>
+        <div class="kpis" id="kpis"></div>
+      </div>
+      <div class="panel" style="margin-top:16px">
+        <h3>Откуда берутся сутки</h3>
+        <p class="muted" style="margin:0 0 8px">Высвобожденные сутки станка в год, по источникам эффекта</p>
+        <div id="drivers"></div>
+      </div>
+      <div class="panel" style="margin-top:16px">
+        <h3>Что сильнее всего двигает NPV</h3>
+        <p class="muted" style="margin:0 0 8px">NPV за горизонт при изменении одного допущения на ±30%, остальные без изменений</p>
+        <div id="tornado"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="article" style="--accent:var(--amber)">
+    <h2>Принципы, заложенные в расчёт</h2>
+    <ul>
+      <li><b>Эффект в единицах заказчика.</b> Сначала сутки станка, потом рубли. Сутки инженер на буровой может проверить по своим отчётам, рубли нет.</li>
+      <li><b>Каждый источник отдельно.</b> Снижение непроизводительного времени, рост механической скорости и меньше осложнений считаются раздельно, чтобы спор шёл о конкретном допущении, а не о всей цифре.</li>
+      <li><b>Консервативный сценарий рядом с базовым.</b> Если проект окупается при половине ожидаемых улучшений, разговор о бюджете проще.</li>
+      <li><b>База замеряется до внедрения.</b> Без зафиксированного «как было» через полгода эффект становится мнением. Поэтому доля НПВ и время на скважину берутся из отчётов до старта.</li>
+    </ul>
+    <h2>Ограничения</h2>
+    <ul>
+      <li>Все значения по умолчанию условные и не относятся ни к одному предприятию.</li>
+      <li>Эффект считается как высвобожденные сутки, умноженные на стоимость суток станка. Это верно, если высвобожденное время занимается следующей скважиной.</li>
+      <li>Налоги, амортизация и рост цен не учитываются.</li>
+    </ul>
+  </div>
+</main>
+<footer class="wrap">Калькулятор подготовлен на условных данных, без данных работодателя и заказчиков.</footer>
+
+<script>
+(function () {
+  "use strict";
+  var F = [
+    { k: "rigs", g: "base", l: "Буровых станков в парке", u: "шт.", v: 10, step: 1 },
+    { k: "wells", g: "base", l: "Скважин на станок в год", u: "шт.", v: 12, step: 1 },
+    { k: "days", g: "base", l: "Суток на скважину", u: "сут.", v: 20, step: 0.5 },
+    { k: "npt", g: "base", l: "Доля непроизводительного времени", u: "%", v: 15, step: 1 },
+    { k: "mech", g: "base", l: "Доля механического бурения во времени", u: "%", v: 35, step: 1 },
+    { k: "incid", g: "base", l: "Потери на осложнениях на станок в год", u: "сут.", v: 6, step: 0.5 },
+    { k: "dayCost", g: "base", l: "Стоимость суток станка", u: "тыс. ₽", v: 1200, step: 50 },
+    { k: "nptCut", g: "gain", l: "Снижение непроизводительного времени", u: "%", v: 10, step: 1 },
+    { k: "rop", g: "gain", l: "Рост механической скорости", u: "%", v: 5, step: 1 },
+    { k: "incidCut", g: "gain", l: "Снижение потерь на осложнениях", u: "%", v: 15, step: 1 },
+    { k: "capex", g: "cost", l: "Внедрение на станок", u: "тыс. ₽", v: 8000, step: 100 },
+    { k: "opex", g: "cost", l: "Поддержка на станок в год", u: "тыс. ₽", v: 1500, step: 50 },
+    { k: "years", g: "cost", l: "Горизонт расчёта", u: "лет", v: 3, step: 1 },
+    { k: "rate", g: "cost", l: "Ставка дисконтирования", u: "%", v: 18, step: 1 }
+  ];
+  var LABEL = {}; F.forEach(function (f) { LABEL[f.k] = f.l; });
+  var st = { sc: 1, v: {} };
+  function reset() { F.forEach(function (f) { st.v[f.k] = f.v; }); }
+  reset();
+
+  function calc(v, sc) {
+    var s = sc == null ? st.sc : sc;
+    var dNpt = v.days * v.npt / 100 * Math.min(1, v.nptCut / 100 * s);
+    var gain = v.rop / 100 * s;
+    var dRop = v.days * v.mech / 100 * (1 - 1 / (1 + gain));
+    var perRig = { npt: dNpt * v.wells, rop: dRop * v.wells, inc: v.incid * Math.min(1, v.incidCut / 100 * s) };
+    var daysRig = perRig.npt + perRig.rop + perRig.inc;
+    var gross = daysRig * v.dayCost * v.rigs;           // тыс. ₽ в год
+    var opex = v.opex * v.rigs, capex = v.capex * v.rigs, net = gross - opex;
+    var npv = -capex, y = Math.max(1, Math.round(v.years));
+    for (var t = 1; t <= y; t++) npv += net / Math.pow(1 + v.rate / 100, t);
+    var payback = net > 0 ? capex / net * 12 : Infinity;
+    return { perRig: perRig, daysRig: daysRig, days: daysRig * v.rigs, gross: gross, net: net, capex: capex, npv: npv, payback: payback };
+  }
+
+  function money(th) { // тыс. ₽
+    var a = Math.abs(th), sign = th < 0 ? "−" : "";
+    if (a >= 1e6) return sign + (a / 1e6).toLocaleString("ru-RU", { maximumFractionDigits: 2 }) + " млрд ₽";
+    if (a >= 1e3) return sign + (a / 1e3).toLocaleString("ru-RU", { maximumFractionDigits: 1 }) + " млн ₽";
+    return sign + Math.round(a).toLocaleString("ru-RU") + " тыс. ₽";
+  }
+  function num(x, d) { return x.toLocaleString("ru-RU", { maximumFractionDigits: d == null ? 1 : d }); }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+
+  function buildInputs() {
+    ["base", "gain", "cost"].forEach(function (g) {
+      document.getElementById(g).innerHTML = F.filter(function (f) { return f.g === g; }).map(function (f) {
+        return '<div class="in"><label for="i_' + f.k + '">' + esc(f.l) + ", " + esc(f.u) + '</label><input id="i_' + f.k + '" type="number" inputmode="decimal" min="0" step="' + f.step + '" value="' + st.v[f.k] + '"></div>';
+      }).join("");
+    });
+    F.forEach(function (f) {
+      document.getElementById("i_" + f.k).addEventListener("input", function () {
+        var x = parseFloat(this.value.replace(",", "."));
+        if (!isNaN(x) && x >= 0) { st.v[f.k] = x; draw(); }
+      });
+    });
+  }
+
+  function draw() {
+    var r = calc(st.v);
+    var pb = isFinite(r.payback) ? num(r.payback, 0) + " мес." : "не окупается";
+    document.getElementById("kpis").innerHTML =
+      kpi(num(r.days, 0) + " сут.", "высвобождено в год на парк", "var(--teal)") +
+      kpi(money(r.gross), "эффект в год до затрат на поддержку", "var(--violet)") +
+      kpi(pb, "окупаемость внедрения", r.payback <= 12 ? "var(--green)" : r.payback <= 24 ? "#b07800" : "var(--coral)") +
+      kpi(money(r.npv), "NPV за " + Math.round(st.v.years) + " " + (Math.round(st.v.years) === 1 ? "год" : Math.round(st.v.years) < 5 ? "года" : "лет"), r.npv >= 0 ? "var(--green)" : "var(--coral)");
+    drawDrivers(r);
+    drawTornado(r);
+  }
+  function kpi(v, l, c) { return '<div class="kpi"><b style="color:' + c + '">' + v + "</b><span>" + l + "</span></div>"; }
+
+  function drawDrivers(r) {
+    var items = [
+      { l: "Меньше непроизводительного времени", v: r.perRig.npt * st.v.rigs, c: "#6d4aff" },
+      { l: "Выше механическая скорость", v: r.perRig.rop * st.v.rigs, c: "#0fa3a3" },
+      { l: "Меньше потерь на осложнениях", v: r.perRig.inc * st.v.rigs, c: "#f2a20c" }
+    ];
+    var max = Math.max.apply(null, items.map(function (i) { return i.v; })) || 1, W = 640, lw = 250, bw = W - lw - 90, h = 34;
+    var s = '<svg viewBox="0 0 ' + W + " " + (items.length * h + 6) + '" width="100%" role="img" aria-label="Высвобожденные сутки по источникам">';
+    items.forEach(function (i, n) {
+      var y = n * h + 4, w = Math.max(2, i.v / max * bw);
+      s += '<text x="0" y="' + (y + 18) + '" font-size="13" fill="#4a4f63">' + esc(i.l) + "</text>" +
+        '<rect x="' + lw + '" y="' + (y + 4) + '" width="' + w + '" height="20" rx="5" fill="' + i.c + '"/>' +
+        '<text x="' + (lw + w + 8) + '" y="' + (y + 19) + '" font-size="13" font-weight="600" fill="#14161f">' + num(i.v, 0) + " сут.</text>";
+    });
+    document.getElementById("drivers").innerHTML = s + "</svg>";
+  }
+
+  function drawTornado(r) {
+    var keys = ["dayCost", "nptCut", "rop", "npt", "mech", "capex", "opex", "incidCut"];
+    var base = r.npv, rows = keys.map(function (k) {
+      var lo = Object.assign({}, st.v), hi = Object.assign({}, st.v);
+      lo[k] = st.v[k] * 0.7; hi[k] = st.v[k] * 1.3;
+      var a = calc(lo).npv, b = calc(hi).npv;
+      return { k: k, lo: Math.min(a, b), hi: Math.max(a, b), up: b >= a };
+    }).sort(function (x, y) { return (y.hi - y.lo) - (x.hi - x.lo); });
+    var mn = Math.min(base, Math.min.apply(null, rows.map(function (x) { return x.lo; })));
+    var mx = Math.max(base, Math.max.apply(null, rows.map(function (x) { return x.hi; })));
+    if (mx === mn) mx = mn + 1;
+    var W = 640, lw = 250, pw = W - lw - 20, h = 30, H = rows.length * h + 34;
+    function X(v) { return lw + (v - mn) / (mx - mn) * pw; }
+    var s = '<svg viewBox="0 0 ' + W + " " + H + '" width="100%" role="img" aria-label="Чувствительность NPV">';
+    rows.forEach(function (row, n) {
+      var y = n * h + 4;
+      s += '<text x="0" y="' + (y + 17) + '" font-size="12.5" fill="#4a4f63">' + esc(LABEL[row.k]) + "</text>" +
+        '<rect x="' + X(row.lo) + '" y="' + (y + 5) + '" width="' + Math.max(2, X(row.hi) - X(row.lo)) + '" height="17" rx="4" fill="' + (row.up ? "#0fa3a3" : "#ef5b4c") + '" opacity=".85"/>';
+    });
+    var bx = X(base);
+    s += '<line x1="' + bx + '" x2="' + bx + '" y1="0" y2="' + (rows.length * h + 6) + '" stroke="#14161f" stroke-dasharray="3 3"/>' +
+      '<text x="' + bx + '" y="' + (H - 12) + '" font-size="12" text-anchor="middle" fill="#14161f">базовый NPV ' + esc(money(base)) + "</text>" +
+      '<text x="' + lw + '" y="' + (H - 0) + '" font-size="11" fill="#7a8096">' + esc(money(mn)) + "</text>" +
+      '<text x="' + (W - 20) + '" y="' + (H - 0) + '" font-size="11" text-anchor="end" fill="#7a8096">' + esc(money(mx)) + "</text>";
+    document.getElementById("tornado").innerHTML = s + "</svg>" +
+      '<p class="muted" style="margin:6px 0 0">Бирюзовый: рост допущения увеличивает NPV. Красный: уменьшает.</p>';
+  }
+
+  Array.prototype.forEach.call(document.querySelectorAll("[data-sc]"), function (b) {
+    b.addEventListener("click", function () {
+      st.sc = parseFloat(b.getAttribute("data-sc"));
+      Array.prototype.forEach.call(document.querySelectorAll("[data-sc]"), function (o) { o.setAttribute("aria-pressed", String(o === b)); });
+      draw();
+    });
+  });
+  document.getElementById("reset").addEventListener("click", function () {
+    reset(); st.sc = 1;
+    Array.prototype.forEach.call(document.querySelectorAll("[data-sc]"), function (o) { o.setAttribute("aria-pressed", String(o.getAttribute("data-sc") === "1")); });
+    buildInputs(); draw();
+  });
+  buildInputs();
+  draw();
+})();
+</script>
+</body>
+</html>
